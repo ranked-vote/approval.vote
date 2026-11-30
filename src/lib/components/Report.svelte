@@ -108,14 +108,14 @@
       {#if numCandidates == 1}candidate{:else}candidates{/if}. {#if report.info.notes}{report.info
           .notes}{/if}
     </p>
-
-    <ReportHistory reportPath={`${report.info.jurisdictionPath}/${report.info.electionPath}/${report.info.office}`} />
     <p>
       There were <strong>{report.ballotCount.toLocaleString()}</strong> ballots, with
       <strong>{sumVotes.toLocaleString()}</strong>
       approvals. There was an average of
       <strong>{(sumVotes / report.ballotCount).toFixed(1)}</strong> approvals per ballot in this race.
     </p>
+
+    <ReportHistory reportPath={`${report.info.jurisdictionPath}/${report.info.electionPath}/${report.info.office}`} />
   </div>
   <div class="rightCol">
     <VoteCounts {report} />

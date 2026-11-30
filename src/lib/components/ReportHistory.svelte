@@ -16,6 +16,18 @@
 
 <style>
   .report-history {
+    color: #737373;
     font-size: 0.875rem;
+  }
+
+  .report-history a {
+    color: inherit;
+    text-decoration: underline;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .report-history {
+      color: #a6a6a6;
+    }
   }
 </style>
