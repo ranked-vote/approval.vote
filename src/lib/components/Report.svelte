@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ReportHistory from "./ReportHistory.svelte";
   import { resolve } from '$app/paths';
 
   import type { IContestReport, Allocatee, ICandidate } from '$lib/server/report_types';
@@ -113,6 +114,8 @@
       approvals. There was an average of
       <strong>{(sumVotes / report.ballotCount).toFixed(1)}</strong> approvals per ballot in this race.
     </p>
+
+    <ReportHistory reportPath={`${report.info.jurisdictionPath}/${report.info.electionPath}/${report.info.office}`} />
   </div>
   <div class="rightCol">
     <VoteCounts {report} />
