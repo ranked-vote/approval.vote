@@ -23,6 +23,3 @@ website/
 
 # Snyk Security Extension - AI Rules (auto-generated)
 .cursor/rules/snyk_rules.mdc
-
-# Generated from committed report data during the build
-/src/lib/report-history.generated.json

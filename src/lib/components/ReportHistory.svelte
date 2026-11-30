@@ -1,17 +1,10 @@
 <script lang="ts">
+  import history from "virtual:report-history";
   export let reportPath: string;
 
-  type Revision = { commit: string; date: string };
-  type History = Record<string, { added: Revision; updated: Revision }>;
-
-  const modules = import.meta.glob<History>("../report-history.generated.json", {
-    eager: true,
-    import: "default",
-  });
-  const history = modules["../report-history.generated.json"];
   const repository = "https://github.com/ranked-vote/approval.vote";
 
-  $: report = history?.[reportPath];
+  $: report = history[reportPath];
 </script>
 
 {#if report}

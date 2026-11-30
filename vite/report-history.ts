@@ -1,32 +1,25 @@
-import { Database } from "bun:sqlite";
+import { execFileSync } from "node:child_process";
+import type { Plugin } from "vite";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-const [databasePath, previousDatabasePath, legacyReportsPath] = process.argv.slice(2);
-const outputPath = "src/lib/report-history.generated.json";
-const databasePaths = [databasePath, previousDatabasePath].filter(Boolean);
 
 type Revision = { commit: string; date: string };
 type ReportHistory = { added: Revision; updated: Revision };
 type Value = string | number | null;
 type Row = Record<string, Value> & { id: number };
 
-function git(...args: string[]): Buffer {
-  const result = Bun.spawnSync(["git", ...args], { stderr: "pipe" });
-  if (result.exitCode !== 0) {
-    throw new Error(result.stderr.toString().trim() || "Git command failed");
-  }
-  return result.stdout;
-}
+type Snapshot = {
+  prepare(sql: string): { all(): unknown[] };
+  close(): void;
+};
 
-function revisions(paths: string[], extraArgs: string[] = []): string {
-  return git(
-    "log", "--first-parent", "--diff-merges=first-parent", "--reverse",
-    "--format=@%H %cs", ...extraArgs, "HEAD", "--", ...paths,
-  ).toString().trim();
-}
+type HistoryOptions = {
+  databasePaths: string[];
+  legacyReportsPath?: string;
+  openSnapshot(path: string): Snapshot;
+};
 
 function revision(line: string): Revision {
   const [commit, date] = line.slice(1).split(" ");
@@ -54,17 +47,17 @@ function rowContent(row: Row, foreignKey?: string) {
   }));
 }
 
-function snapshot(db: Database): Map<string, string> {
-  const tables = new Set(db.query<{ name: string }, []>(
+function snapshot(db: Snapshot): Map<string, string> {
+  const tables = new Set((db.prepare(
     "SELECT name FROM sqlite_schema WHERE type = 'table'",
-  ).all().map(({ name }) => name));
+  ).all() as { name: string }[]).map(({ name }) => name));
   const reports = new Map<string, string>();
   if (!tables.has("reports")) return reports;
 
   const byParent = (table: string, foreignKey: "report_id" | "round_id") => {
     const groups = new Map<Value, Row[]>();
     if (tables.has(table)) {
-      for (const row of db.query<Row, []>(`SELECT * FROM ${table}`).all()) {
+      for (const row of db.prepare(`SELECT * FROM ${table}`).all() as Row[]) {
         const key = row[foreignKey];
         const rows = groups.get(key) ?? [];
         rows.push(row);
@@ -83,7 +76,7 @@ function snapshot(db: Database): Map<string, string> {
   const ordered = (rows: Row[], foreignKey: string) =>
     rows.map((row) => stableJson(rowContent(row, foreignKey))).sort();
 
-  for (const report of db.query<Row, []>("SELECT * FROM reports").all()) {
+  for (const report of db.prepare("SELECT * FROM reports").all() as Row[]) {
     const path = report.path ?? `${report.jurisdictionPath}/${report.electionPath}`;
     const content = stableJson({
       report: rowContent(report),
@@ -101,7 +94,13 @@ function snapshot(db: Database): Map<string, string> {
   return reports;
 }
 
-function reportHistory(snapshotPath: string) {
+export function reportHistory({ databasePaths, legacyReportsPath, openSnapshot }: HistoryOptions, cwd = process.cwd()) {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, maxBuffer: 128 * 1024 * 1024 });
+  const revisions = (paths: string[], extraArgs: string[]) => git(
+    "log", "--first-parent", "--diff-merges=first-parent", "--reverse",
+    "--format=@%H %cs", ...extraArgs, "HEAD", "--", ...paths,
+  ).toString().trim();
+
   const history = new Map<string, ReportHistory>();
   // Shallow history cannot establish the first appearance of a report.
   if (git("rev-parse", "--is-shallow-repository").toString().trim() === "true") {
@@ -122,40 +121,55 @@ function reportHistory(snapshotPath: string) {
     }
   }
 
-  let previous = new Map<string, string>();
-  for (const line of revisions(databasePaths, ["--no-patch"]).split("\n").filter(Boolean)) {
-    const current = revision(line);
-    const paths = git("ls-tree", "--name-only", current.commit, "--", ...databasePaths).toString().trim().split("\n");
-    const path = databasePaths.find((candidate) => paths.includes(candidate));
-    let reports = new Map<string, string>();
-    if (path) {
-      writeFileSync(snapshotPath, git("show", `${current.commit}:${path}`));
-      const db = new Database(snapshotPath, { readonly: true });
-      try {
-        reports = snapshot(db);
-      } finally {
-        db.close();
+  const directory = mkdtempSync(join(tmpdir(), "report-history-"));
+  const snapshotPath = join(directory, "snapshot.sqlite3");
+  try {
+    let previous = new Map<string, string>();
+    for (const line of revisions(databasePaths, ["--no-patch"]).split("\n").filter(Boolean)) {
+      const current = revision(line);
+      const paths = git("ls-tree", "--name-only", current.commit, "--", ...databasePaths).toString().trim().split("\n");
+      const path = databasePaths.find((candidate) => paths.includes(candidate));
+      let reports = new Map<string, string>();
+      if (path) {
+        writeFileSync(snapshotPath, git("show", `${current.commit}:${path}`));
+        const db = openSnapshot(snapshotPath);
+        try {
+          reports = snapshot(db);
+        } finally {
+          db.close();
+        }
       }
-    }
 
-    for (const [key, content] of reports) {
-      if (previous.get(key) !== content) {
-        history.set(key, {
-          added: history.get(key)?.added ?? legacyAdded.get(key.toLowerCase()) ?? current,
-          updated: current,
-        });
+      for (const [key, content] of reports) {
+        if (previous.get(key) !== content) {
+          history.set(key, {
+            added: history.get(key)?.added ?? legacyAdded.get(key.toLowerCase()) ?? current,
+            updated: current,
+          });
+        }
       }
+      previous = reports;
     }
-    previous = reports;
+    return new Map([...history].filter(([key]) => previous.has(key)));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
-  return new Map([...history].filter(([key]) => previous.has(key)));
 }
 
-const directory = mkdtempSync(join(tmpdir(), "report-history-"));
-try {
-  const history = reportHistory(join(directory, "snapshot.sqlite3"));
-  await Bun.write(outputPath, JSON.stringify(Object.fromEntries(history)));
-  console.log(`Generated commit dates for ${history.size} reports.`);
-} finally {
-  rmSync(directory, { recursive: true, force: true });
+export function reportHistoryPlugin(options: HistoryOptions): Plugin {
+  const moduleId = "virtual:report-history";
+  const resolvedId = `\0${moduleId}`;
+  let source: string | undefined;
+
+  return {
+    name: "report-history",
+    resolveId(id) {
+      if (id === moduleId) return resolvedId;
+    },
+    load(id) {
+      if (id !== resolvedId) return;
+      source ??= `export default ${JSON.stringify(Object.fromEntries(reportHistory(options)))};`;
+      return source;
+    },
+  };
 }

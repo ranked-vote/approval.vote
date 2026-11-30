@@ -1,3 +1,5 @@
+import Database from "better-sqlite3";
+import { reportHistoryPlugin } from "./vite/report-history.ts";
 import { sveltekit } from '@sveltejs/kit/vite';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -6,7 +8,15 @@ const _dirname = dirname(fileURLToPath(import.meta.url));
 
 /** @type {import('vite').UserConfig} */
 const config = {
-  plugins: [sveltekit(), devtoolsJson()],
+  plugins: [
+    reportHistoryPlugin({
+      databasePaths: ["data.sqlite3", "data.db"],
+      legacyReportsPath: "src/lib/reports",
+      openSnapshot: (path) => new Database(path, { readonly: true }),
+    }),
+    sveltekit(),
+    devtoolsJson(),
+  ],
   server: {
     fs: {
       allow: [
