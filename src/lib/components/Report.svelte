@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ReportHistory from "./ReportHistory.svelte";
   import { resolve } from '$app/paths';
 
   import type { IContestReport, Allocatee, ICandidate } from '$lib/server/report_types';
@@ -107,6 +108,8 @@
       {#if numCandidates == 1}candidate{:else}candidates{/if}. {#if report.info.notes}{report.info
           .notes}{/if}
     </p>
+
+    <ReportHistory reportPath={`${report.info.jurisdictionPath}/${report.info.electionPath}/${report.info.office}`} />
     <p>
       There were <strong>{report.ballotCount.toLocaleString()}</strong> ballots, with
       <strong>{sumVotes.toLocaleString()}</strong>

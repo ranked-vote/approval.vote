@@ -6,7 +6,7 @@
 	"scripts": {
 		"dev": "node node_modules/vite/bin/vite.js dev",
 		"dev:bun": "bun vite dev",
-		"build": "bun vite build",
+		"build": "bun scripts/generate-report-history.ts data.sqlite3 data.db src/lib/reports && bun vite build",
 		"preview": "bun vite preview",
 		"start": "bun --bun __vite__/build",
 		"cy:run": "cypress run",
